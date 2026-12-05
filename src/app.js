@@ -4,9 +4,6 @@ import helmet from 'helmet'
 import rateLimit from 'express-rate-limit'
 import { makeAuth } from './middleware/auth.js'
 import { meRoutes } from './routes/me.js'
-import { accessRoutes } from './routes/access.js'
-import { adminRoutes } from './routes/admin.js'
-import { subscriptionRoutes } from './routes/subscriptions.js'
 import { authRoutes } from './routes/auth.js'
 import { studentRoutes, publicRoutes } from './routes/student.js'
 import { paymentRoutes } from './routes/payments.js'
@@ -37,7 +34,7 @@ export function createApp({ store, subscriptions = null, authService = null, stu
   }))   // big test results (result_json); Vercel's request limit is 4.5 MB
   app.use('/api', rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false }))
 
-  app.get('/health', (_req, res) => res.json({ ok: true, service: 'mocktest-admin-access', missingConfig: missing }))
+  app.get('/health', (_req, res) => res.json({ ok: true, service: 'mocktest-node-users', missingConfig: missing }))
 
   if (!store) {
     app.use('/api', (_req, res) => res.status(503).json({ error: `Admin server not configured: ${missing.join(', ')}` }))
@@ -48,9 +45,6 @@ export function createApp({ store, subscriptions = null, authService = null, stu
     if (students) app.use('/api/me', studentRoutes({ auth, students }))      // website data (own rows only)
     if (students) app.use('/api/public', publicRoutes({ students }))
     app.use('/api/payments', paymentRoutes({ auth, payments, config }))     // Cashfree (503 when not configured)         // logged-out pages
-    app.use('/api/access', accessRoutes({ auth, store }))
-    app.use('/api/admin', adminRoutes({ auth, mainApi, caApi: caApi || mainApi }))   // CA → CA_API_URL
-    if (subscriptions) app.use('/api/subscriptions', subscriptionRoutes({ auth, subscriptions }))   // super admin only
   }
 
   app.use((_req, res) => res.status(404).json({ error: 'Not found' }))

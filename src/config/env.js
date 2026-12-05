@@ -33,7 +33,5 @@ export function missingConfig(config) {
   const missing = []
   if (!config.supabaseUrl) missing.push('SUPABASE_URL')
   if (!config.supabaseServiceRoleKey) missing.push('SUPABASE_SECRET_KEY')
-  if (!config.mainApiUrl) missing.push('MAIN_API_URL')
-  if (!config.mainApiAdminKey) missing.push('MAIN_API_ADMIN_KEY')
   return missing
 }
