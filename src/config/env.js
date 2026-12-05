@@ -20,6 +20,9 @@ export function loadConfig(env = process.env) {
     allowedOrigins: list(env.ALLOWED_ORIGINS || 'http://localhost:3000'),
     mainApiUrl: (env.MAIN_API_URL || '').replace(/\/+$/, ''),
     mainApiAdminKey: env.MAIN_API_ADMIN_KEY || '',
+    // Student-facing Python API. This client deliberately has no admin key;
+    // each request carries the user's verified Supabase access token instead.
+    pythonApiUrl: (env.PYTHON_API_URL || '').replace(/\/+$/, ''),
     // Current Affairs / question-generation server (run-ca, ca-status, ca-log). Defaults to the main API.
     caApiUrl: (env.CA_API_URL || env.MAIN_API_URL || '').replace(/\/+$/, ''),
     caApiAdminKey: env.CA_API_ADMIN_KEY || env.MAIN_API_ADMIN_KEY || '',
@@ -33,5 +36,8 @@ export function missingConfig(config) {
   const missing = []
   if (!config.supabaseUrl) missing.push('SUPABASE_URL')
   if (!config.supabaseServiceRoleKey) missing.push('SUPABASE_SECRET_KEY')
+  if (!config.supabasePublishableKey) missing.push('SUPABASE_PUBLISHABLE_KEY')
+  if (!config.authStateSecret) missing.push('AUTH_STATE_SECRET')
+  if (!config.pythonApiUrl) missing.push('PYTHON_API_URL')
   return missing
 }
