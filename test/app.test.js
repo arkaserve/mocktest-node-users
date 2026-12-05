@@ -65,6 +65,13 @@ const students = new Proxy({}, { get: (_t, name) => async (...args) => {
   return { ok: true, user: { id: args[0] } }
 } })
 const payments = null   // Cashfree lives in arkaserve/cashfree-payments
+const pythonCalls = []
+const pythonApi = {
+  request: async (options) => {
+    pythonCalls.push(options)
+    return { status: 200, data: { ok: true }, headers: { 'content-type': 'application/json' } }
+  },
+}
 const subscriptions = {
   listSubscribers: async () => ({ subscribers: [{ id: 'u1', plan: 'pro' }], writable: false }),
   updateSubscription: async (id, c) => { calls.push(['sub', id, c]); return { userId: id, action: 'update' } },
@@ -73,7 +80,7 @@ const config = { allowedOrigins: ['http://localhost:3000'] }
 
 let server, base
 before(async () => {
-  server = createApp({ store, subscriptions, authService, students, payments, mainApi, config }).listen(0)
+  server = createApp({ store, subscriptions, authService, students, payments, mainApi, pythonApi, config }).listen(0)
   await new Promise((r) => server.once('listening', r))
   base = `http://127.0.0.1:${server.address().port}`
 })
@@ -98,6 +105,27 @@ test('domains: exam ids map to the right category', () => {
 
 test('health works without auth', async () => {
   const r = await call('/health'); assert.equal(r.status, 200)
+})
+
+test('Python proxy keeps public catalogue access and forwards authenticated student calls only', async () => {
+  pythonCalls.length = 0
+  const catalogue = await call('/api/python/exams')
+  assert.equal(catalogue.status, 200)
+  assert.equal(pythonCalls.at(-1).url, '/exams')
+
+  const denied = await call('/api/python/tests/generate', { method: 'POST', body: { exam: 'sbi_po_prelims' } })
+  assert.equal(denied.status, 401)
+  assert.equal(pythonCalls.length, 1)
+
+  const allowed = await call('/api/python/tests/generate', {
+    token: 'tok-student', method: 'POST', body: { exam: 'sbi_po_prelims' },
+  })
+  assert.equal(allowed.status, 200)
+  assert.equal(pythonCalls.at(-1).headers.authorization, 'Bearer tok-student')
+
+  const blocked = await call('/api/python/debug/diagnose', { token: 'tok-student' })
+  assert.equal(blocked.status, 404)
+  assert.equal(pythonCalls.length, 2)
 })
 
 test('no token → 401, bad token → 401', async () => {
