@@ -6,8 +6,6 @@ import { createSupabase } from './lib/clients.js'
 import { createAccessStore } from './services/accessStore.js'
 import { createAuthService } from './services/authService.js'
 import { createStudentStore } from './services/studentStore.js'
-import { createCashfree } from './services/cashfree.js'
-import { createPaymentStore } from './services/paymentStore.js'
 import { createApp } from './app.js'
 
 export function buildServer() {
@@ -17,8 +15,6 @@ export function buildServer() {
   const store = supabase ? createAccessStore(supabase, config) : null
   const authService = supabase ? createAuthService(supabase, config) : null
   const students = supabase ? createStudentStore(supabase) : null
-  const payments = supabase && config.cashfree.appId && config.cashfree.secret
-    ? createPaymentStore({ supabase, cashfree: createCashfree(config.cashfree), students }) : null
-  const app = createApp({ store, authService, students, payments, config, missing })
+  const app = createApp({ store, authService, students, config, missing })
   return { app, config, missing }
 }

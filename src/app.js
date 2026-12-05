@@ -6,7 +6,6 @@ import { makeAuth } from './middleware/auth.js'
 import { meRoutes } from './routes/me.js'
 import { authRoutes } from './routes/auth.js'
 import { studentRoutes, publicRoutes } from './routes/student.js'
-import { paymentRoutes } from './routes/payments.js'
 import { AccessError } from './services/accessStore.js'
 import { log } from './lib/log.js'
 
@@ -44,7 +43,6 @@ export function createApp({ store, subscriptions = null, authService = null, stu
     app.use('/api/me', meRoutes({ auth, store }))
     if (students) app.use('/api/me', studentRoutes({ auth, students }))      // website data (own rows only)
     if (students) app.use('/api/public', publicRoutes({ students }))
-    app.use('/api/payments', paymentRoutes({ auth, payments, config }))     // Cashfree (503 when not configured)         // logged-out pages
   }
 
   app.use((_req, res) => res.status(404).json({ error: 'Not found' }))
