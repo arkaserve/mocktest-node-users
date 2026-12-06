@@ -6,6 +6,7 @@ import { makeAuth } from './middleware/auth.js'
 import { meRoutes } from './routes/me.js'
 import { authRoutes } from './routes/auth.js'
 import { studentRoutes, publicRoutes } from './routes/student.js'
+import { pythonRoutes } from './routes/python.js'
 import { AccessError } from './services/accessStore.js'
 import { log } from './lib/log.js'
 
@@ -16,7 +17,7 @@ import { log } from './lib/log.js'
  *   config  — loadConfig() result
  *   missing — list of missing env settings (shown by /health)
  */
-export function createApp({ store, subscriptions = null, authService = null, students = null, payments = null, mainApi, caApi = null, config, missing = [] }) {
+export function createApp({ store, subscriptions = null, authService = null, students = null, payments = null, mainApi, pythonApi = null, caApi = null, config, missing = [] }) {
   const app = express()
   app.disable('x-powered-by')
   app.set('trust proxy', 1)
@@ -39,6 +40,7 @@ export function createApp({ store, subscriptions = null, authService = null, stu
     app.use('/api', (_req, res) => res.status(503).json({ error: `Admin server not configured: ${missing.join(', ')}` }))
   } else {
     const auth = makeAuth(store)
+    app.use('/api/python', pythonRoutes({ auth, pythonApi }))
     app.use('/api/auth', authRoutes({ store, config, authService, auth }))   // sign-in, session, passwords, Google/Apple
     app.use('/api/me', meRoutes({ auth, store }))
     if (students) app.use('/api/me', studentRoutes({ auth, students }))      // website data (own rows only)

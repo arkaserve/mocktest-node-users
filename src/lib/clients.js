@@ -30,3 +30,14 @@ export function createMainApi(config) {
     maxContentLength: 50 * 1024 * 1024,
   })
 }
+
+/** Student-facing Python API client. Never attach the admin key to this path. */
+export function createPythonApi(config) {
+  if (!config.pythonApiUrl) return null
+  return axios.create({
+    baseURL: config.pythonApiUrl,
+    timeout: 120_000,
+    maxBodyLength: 4 * 1024 * 1024,
+    maxContentLength: 30 * 1024 * 1024,
+  })
+}
