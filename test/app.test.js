@@ -369,3 +369,11 @@ test('app version: public, nulls when unset; returns latest/minimum/store link f
   j = await (await call('/api/public/app-version')).json(); assert.equal(j.latest, null); assert.equal(j.minimum, null)
   delete config.app
 })
+
+test('results: test type, topic and section are saved; unknown test types refused', async () => {
+  let r = await call('/api/me/results', { token: 'tok-student', method: 'POST', body: { exam: 'bank_clerk_prelims', total_score: 5, test_type: 'topic_diagnostic', topic: 'simplification', section: null } })
+  assert.equal(r.status, 201)
+  const [, , row] = lastCall('addResult'); assert.equal(row.test_type, 'topic_diagnostic'); assert.equal(row.topic, 'simplification'); assert.equal(row.section, null)
+  r = await call('/api/me/results', { token: 'tok-student', method: 'POST', body: { exam: 'bank_clerk_prelims', total_score: 5, test_type: 'whatever' } })
+  assert.equal(r.status, 400)
+})

@@ -29,6 +29,8 @@ const resultSchema = z.object({
   correct_count: z.number().int(), wrong_count: z.number().int(), skipped_count: z.number().int(),
   section_scores: json, topic_scores: json, weak_topics: json, strong_topics: json, ai_feedback: json,
   exam_readiness: json, test_id_str: z.string().max(200).nullable().optional(), result_json: json,
+  // kind of test, so mock results can be told apart from topic practice (DB default is 'full')
+  test_type: z.enum(['full', 'topic_diagnostic', 'mini', 'concept_mini']), topic: str(80).nullable(), section: str(80).nullable(),
 }).partial().required({ exam: true })
 const studyPlanSchema = z.object({
   exam_id: str(80), exam_date: z.string().max(20).nullable(), hours_per_day: z.number().min(0).max(24).nullable(),
