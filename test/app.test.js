@@ -356,4 +356,16 @@ test("metadata: welcome guide flag + phone accepted, still no plan", async () =>
   assert.equal((await call("/api/me/metadata", { token: "tok-student", method: "PATCH", body: { welcome_guide_done: true, plan: "pro" } })).status, 400)
   assert.equal((await call("/api/me/metadata", { token: "tok-student", method: "PATCH", body: { welcome_guide_done: "yes" } })).status, 400)
 })
-
+
+test('app version: public, nulls when unset; returns latest/minimum/store link from settings; ignores bad values', async () => {
+  delete config.app
+  let r = await call('/api/public/app-version'); assert.equal(r.status, 200)
+  let j = await r.json(); assert.equal(j.latest, null); assert.equal(j.minimum, null)
+  config.app = { latestVersion: '1.2.0', minVersion: '1.0', storeUrl: 'https://play.google.com/store/apps/details?id=com.arkaserve.prep', notes: 'Faster exams' }
+  r = await call('/api/public/app-version'); j = await r.json()
+  assert.deepEqual(j, { latest: '1.2.0', minimum: '1.0', storeUrl: 'https://play.google.com/store/apps/details?id=com.arkaserve.prep', notes: 'Faster exams' })
+  assert.equal(r.headers.get('cache-control'), 'no-store')
+  config.app = { latestVersion: '1.2<script>', minVersion: 'abc', storeUrl: '' }
+  j = await (await call('/api/public/app-version')).json(); assert.equal(j.latest, null); assert.equal(j.minimum, null)
+  delete config.app
+})

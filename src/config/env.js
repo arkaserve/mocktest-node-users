@@ -28,6 +28,13 @@ export function loadConfig(env = process.env) {
     caApiAdminKey: env.CA_API_ADMIN_KEY || env.MAIN_API_ADMIN_KEY || '',
     // Users & Subscriptions: changes to the `subscriptions` table are OFF unless this is exactly "true".
     allowSubscriptionWrites: String(env.ALLOW_SUBSCRIPTION_WRITES || '').trim().toLowerCase() === 'true',
+    // Android app update prompt (GET /api/public/app-version). Optional: unset = no prompt.
+    app: {
+      latestVersion: (env.APP_LATEST_VERSION || '').trim(),   // newest app versionName, e.g. 1.1 → older apps see "Update available"
+      minVersion: (env.APP_MIN_VERSION || '').trim(),         // oldest allowed versionName → older apps must update
+      storeUrl: (env.APP_STORE_URL || 'https://play.google.com/store/apps/details?id=com.arkaserve.prep').trim(),
+      notes: (env.APP_UPDATE_NOTES || '').trim(),             // optional one line shown in the prompt
+    },
   }
 }
 

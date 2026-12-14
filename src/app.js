@@ -7,6 +7,7 @@ import { meRoutes } from './routes/me.js'
 import { authRoutes } from './routes/auth.js'
 import { studentRoutes, publicRoutes } from './routes/student.js'
 import { pythonRoutes } from './routes/python.js'
+import { appVersionRoutes } from './routes/appVersion.js'
 import { AccessError } from './services/accessStore.js'
 import { log } from './lib/log.js'
 
@@ -35,6 +36,8 @@ export function createApp({ store, subscriptions = null, authService = null, stu
   app.use('/api', rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false }))
 
   app.get('/health', (_req, res) => res.json({ ok: true, service: 'mocktest-node-users', missingConfig: missing }))
+
+  app.use('/api/public/app-version', appVersionRoutes({ config }))   // Android app update prompt (settings only, no database)
 
   if (!store) {
     app.use('/api', (_req, res) => res.status(503).json({ error: `Admin server not configured: ${missing.join(', ')}` }))
