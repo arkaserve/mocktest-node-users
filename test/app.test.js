@@ -43,6 +43,11 @@ const authService = {
     const hit = byEmail(email); if (!hit || password !== 'good') throw new AccessError(401, 'Invalid email or password')
     return { session: { access_token: hit[0], refresh_token: 'rt-' + hit[0], expires_at: 9999999999 }, user: { id: hit[1].id, email, app_metadata: {} } }
   },
+  loginWithGoogleIdToken: async (idToken, nonce) => {
+    calls.push(['google-native', idToken.length, nonce])
+    if (!idToken.startsWith('good.')) throw new AccessError(401, 'Google sign-in failed — please try again')
+    return { session: { access_token: 'tok-student', refresh_token: 'rt-tok-student', expires_at: 9999999999 }, user: { id: USERS['tok-student'].id, email: 'kid@gmail.com', app_metadata: {} } }
+  },
   revoke: async (t, scope) => { calls.push(['revoke', t, scope]) },
   refresh: async (rt) => { if (!rt.startsWith('rt-tok-')) throw new AccessError(401, 'Session expired — please sign in again'); return { session: { access_token: rt.slice(3), refresh_token: rt, expires_at: 1 }, user: {} } },
   userFromToken: async (t) => USERS[t] ? { id: USERS[t].id, email: USERS[t].email, user_metadata: { full_name: 'X' }, app_metadata: {} } : null,
@@ -213,6 +218,17 @@ test('login: wrong password / bad input', async () => {
   assert.equal((await post('/api/auth/login', { email: 'bank@arkaserve.com', password: 'nope', app: 'admin' })).status, 401)
   assert.equal((await post('/api/auth/login', { email: 'not-email', password: 'x' })).status, 400)
   assert.equal((await post('/api/auth/login', { email: 'a@b.com', password: '' })).status, 400)
+})
+
+test('native Google (Android app): ID token → session; bad token 401; bad input 400', async () => {
+  const tok = 'good.' + 'x'.repeat(200), nonce = 'n'.repeat(32)
+  const ok = await post('/api/auth/native/google', { idToken: tok, nonce })
+  assert.equal(ok.status, 200)
+  const j = await ok.json(); assert.equal(j.session.access_token, 'tok-student'); assert.equal(j.user.email, 'kid@gmail.com'); assert.equal(j.access.role, 'student')
+  assert.ok(calls.some((c) => c[0] === 'google-native' && c[1] === tok.length && c[2] === nonce))   // raw nonce passed through
+  assert.equal((await post('/api/auth/native/google', { idToken: 'bad.' + 'x'.repeat(200) })).status, 401)
+  assert.equal((await post('/api/auth/native/google', { idToken: 'short' })).status, 400)
+  assert.equal((await post('/api/auth/native/google', {})).status, 400)
 })
 
 test('refresh, me, logout', async () => {

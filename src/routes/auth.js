@@ -9,6 +9,7 @@ const forgotSchema = z.object({ email, app: z.enum(['admin', 'student']).optiona
 const loginSchema = z.object({ email, password: z.string().min(1, 'Enter your password').max(200), app: z.enum(['admin', 'student']).optional() })
 const refreshSchema = z.object({ refresh_token: z.string().min(10).max(4000) })
 const redeemSchema = z.object({ code: z.string().min(20).max(8000) })
+const googleTokenSchema = z.object({ idToken: z.string().min(100).max(8000), nonce: z.string().min(16).max(200).optional() })
 // Same rules everywhere (admin "Create admin", temporary password, reset link, website password change).
 export const passwordSchema = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters').max(72, 'Password is too long (max 72)')
@@ -137,6 +138,17 @@ export function authRoutes({ store, config, authService, auth }) {
       await store.setPermanentPassword(req.user, parsed.data.password)
       log('auth.password_set', { user: req.user.email })      // the password itself is never logged
       res.json({ ok: true })
+    } catch (e) { next(e) }
+  })
+
+  /* ── Google, Android app (native account picker → ID token) ──────────── */
+  r.post('/native/google', loginLimiter, async (req, res, next) => {
+    const parsed = googleTokenSchema.safeParse(req.body)
+    if (!parsed.success) return bad(res, parsed.error)
+    try {
+      const { session, user } = await authService.loginWithGoogleIdToken(parsed.data.idToken, parsed.data.nonce)
+      log('auth.login', { email: user.email, app: 'student', method: 'google-native' })
+      res.json({ session, user, access: await accessOf(user) })
     } catch (e) { next(e) }
   })
 
