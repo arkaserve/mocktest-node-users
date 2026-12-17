@@ -17,6 +17,9 @@ export function loadConfig(env = process.env) {
     cashfree: { appId: env.CASHFREE_APP_ID || '', secret: env.CASHFREE_SECRET_KEY || '', env: (env.CASHFREE_ENV || 'sandbox').trim().toLowerCase() },
     supabaseJwksUrl: env.SUPABASE_JWKS_URL || '',                  // not used yet (local JWT verification later)
     superAdminEmails: list(env.SUPER_ADMIN_EMAILS).map((e) => e.toLowerCase()),
+    // Public address of this server as browsers see it, e.g. https://api.arkaserve.com/users (the proxy strips /users).
+    // Used for the Google/Apple return address and cookie path. Empty → taken from the request (local runs).
+    publicUrl: (env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
     allowedOrigins: list(env.ALLOWED_ORIGINS || 'http://localhost:3000'),
     mainApiUrl: (env.MAIN_API_URL || '').replace(/\/+$/, ''),
     mainApiAdminKey: env.MAIN_API_ADMIN_KEY || '',

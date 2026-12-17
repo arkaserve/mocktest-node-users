@@ -2,6 +2,7 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createApp } from '../src/app.js'
+import { loadConfig } from '../src/config/env.js'
 import { AccessError } from '../src/services/accessStore.js'
 import { domainOfExam } from '../src/config/domains.js'
 
@@ -253,6 +254,19 @@ test('forgot password: website mode resets any account, admin mode stays admin-o
   const s = await fetch(base + '/api/auth/forgot-password', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.9.9.9' }, body: JSON.stringify({ email: 'kid@gmail.com', app: 'student' }) })
   assert.equal(s.status, 200); assert.match((await s.json()).message, /If an account exists/)
   assert.ok(calls.some((c) => c[0] === 'reset-student' && c[1] === 'kid@gmail.com'))
+})
+
+test('google behind the production proxy: PUBLIC_URL gives the return address and cookie path (with /users)', async () => {
+  const srv = createApp({ store, subscriptions, authService, students, payments, mainApi, pythonApi, config: { ...config, publicUrl: 'https://api.example.com/users' } }).listen(0)
+  await new Promise((r) => srv.once('listening', r))
+  try {
+    const st = await fetch(`http://127.0.0.1:${srv.address().port}/api/auth/oauth/google/start?return=app`, { redirect: 'manual' })
+    assert.equal(st.status, 302)
+    assert.equal(calls.filter((c) => c[0] === 'oauth-start').at(-1)[3], 'https://api.example.com/users/api/auth/oauth/callback')
+    assert.match(st.headers.get('set-cookie'), /Path=\/users\/api\/auth\/oauth;/)
+  } finally { srv.close() }
+  assert.equal(loadConfig({ PUBLIC_URL: ' https://api.example.com/users/ ' }).publicUrl, 'https://api.example.com/users')
+  assert.equal(loadConfig({}).publicUrl, '')
 })
 
 test('google: start redirects to Supabase with a sealed cookie; return address must be allowed', async () => {

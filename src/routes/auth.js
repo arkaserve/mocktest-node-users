@@ -70,7 +70,13 @@ export function authRoutes({ store, config, authService, auth }) {
   // An address is only used for redirects when it belongs to an allowed origin (no open redirects).
   const allowedUrl = (u) => { try { const x = new URL(u); return config.allowedOrigins.includes(x.origin) ? x.toString() : null } catch { return null } }
   const defaultSite = () => config.allowedOrigins[0]
-  const callbackUrl = (req) => `${req.protocol}://${req.get('host')}${req.baseUrl}/oauth/callback`
+  // Behind the production proxy the path prefix (/users) is stripped, so the request alone gives the wrong address.
+  const pub = config.publicUrl ? new URL(config.publicUrl) : null
+  const oauthBase = (req) => pub
+    ? `${pub.origin}${pub.pathname.replace(/\/+$/, '')}${req.baseUrl}/oauth`
+    : `${req.protocol}://${req.get('host')}${req.baseUrl}/oauth`
+  const callbackUrl = (req) => `${oauthBase(req)}/callback`
+  const cookiePath = (req) => new URL(oauthBase(req)).pathname
   const accessOf = async (user) => {
     const a = await store.getAccess(user)
     return { role: a.role, domains: a.domains, mustChangePassword: !!user.app_metadata?.must_change_password }
@@ -158,13 +164,13 @@ export function authRoutes({ store, config, authService, auth }) {
     const returnTo = String(req.query.return || '') === APP_RETURN ? APP_RETURN : (allowedUrl(String(req.query.return || '')) || defaultSite())
     try {
       const { url, cookie } = await authService.oauthStart(req.params.provider, { callbackUrl: callbackUrl(req), returnTo })
-      res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(cookie)}; Path=${req.baseUrl}/oauth; Max-Age=600; HttpOnly; SameSite=Lax${req.secure ? '; Secure' : ''}`)
+      res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(cookie)}; Path=${cookiePath(req)}; Max-Age=600; HttpOnly; SameSite=Lax${req.secure ? '; Secure' : ''}`)
       res.redirect(302, url)
     } catch (e) { next(e) }
   })
 
   r.get('/oauth/callback', async (req, res) => {
-    const clear = `${COOKIE}=; Path=${req.baseUrl}/oauth; Max-Age=0; HttpOnly; SameSite=Lax${req.secure ? '; Secure' : ''}`
+    const clear = `${COOKIE}=; Path=${cookiePath(req)}; Max-Age=0; HttpOnly; SameSite=Lax${req.secure ? '; Secure' : ''}`
     const cookie = readCookie(req, COOKIE)
     // Started from the app? Then every outcome (success, cancel, error) goes back to the app, not the website.
     const fromApp = authService.returnToFromCookie?.(cookie) === APP_RETURN
