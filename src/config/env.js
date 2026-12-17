@@ -4,7 +4,7 @@ const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boole
 
 export function loadConfig(env = process.env) {
   return {
-    port: Number(env.PORT) || 4000,
+    port: Number(env.PORT) || 4004,
     supabaseUrl: env.SUPABASE_URL || '',
     // Secret (server-only) key: new Supabase name SUPABASE_SECRET_KEY (sb_secret_…);
     // SUPABASE_SERVICE_ROLE_KEY still accepted for older setups.
@@ -20,7 +20,7 @@ export function loadConfig(env = process.env) {
     // Public address of this server as browsers see it, e.g. https://api.arkaserve.com/users (the proxy strips /users).
     // Used for the Google/Apple return address and cookie path. Empty → taken from the request (local runs).
     publicUrl: (env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
-    allowedOrigins: list(env.ALLOWED_ORIGINS || 'http://localhost:3000'),
+    allowedOrigins: list(env.ALLOWED_ORIGINS || 'http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004'),
     mainApiUrl: (env.MAIN_API_URL || '').replace(/\/+$/, ''),
     mainApiAdminKey: env.MAIN_API_ADMIN_KEY || '',
     // Student-facing Python API. This client deliberately has no admin key;
