@@ -40,6 +40,11 @@ const onboardingSchema = z.object({
   exam_id: str(80), selected_exams: z.array(str(80)).max(30), exam_date: z.string().max(20).nullable(),
   hours_per_day: z.number().min(0).max(24).nullable(), weak_topics: json, onboarding_done: z.boolean(), phone: str(20), level: str(30),
 }).partial()
+// App header location (Settings → Location). Place names only — no coordinates are accepted.
+const locationSchema = z.object({
+  area: str(200).nullable(), city: str(100).nullable(), state: str(100).nullable(), country: str(100).nullable(),
+}).partial()
+
 const profileSchema = z.object({
   full_name: str(100), phone: str(20), dob: z.string().max(10).nullable(), gender: str(30).nullable(),
   referral_source: str(100).nullable(), category: str(20), state: str(60), target_exam: str(80),
@@ -95,6 +100,12 @@ export function studentRoutes({ auth, students }) {
     if (!p.success) return bad(res, p.error)
     res.json(await students.upsertProfile(req.user.id, p.data))
   }))
+  r.put('/location', handle(async (req, res) => {
+    const p = locationSchema.safeParse(req.body)
+    if (!p.success) return bad(res, p.error)
+    res.json(await students.upsertLocation(req.user.id, p.data))
+  }))
+  r.delete('/location', handle(async (req, res) => res.json(await students.deleteLocation(req.user.id))))
   r.delete('/data', handle(async (req, res) => {
     log('student.delete_data', { user: req.user.email })
     res.json(await students.deleteMyData(req.user.id))

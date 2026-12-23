@@ -6,6 +6,7 @@
    subscriptions (read), current_affairs + previous_papers (public reads); storage bucket "avatars".
    ══════════════════════════════════════════════════════════════════════════ */
 import { AccessError } from './accessStore.js'
+import { log } from '../lib/log.js'
 
 const fail = (what) => (error) => { if (error) throw new AccessError(502, `Could not ${what}`) }
 
@@ -90,11 +91,26 @@ export function createStudentStore(supabase) {
     fail('save the profile')(error)
     return { ok: true }
   }
-  /** Same scope as the website's "Delete my account" today: results + profile rows. */
+  /** Same scope as the website's "Delete my account" today: results + profile rows (+ the app's saved location). */
   async function deleteMyData(id) {
     const a = await supabase.from('results').delete().eq('student_id', id)
     const b = await supabase.from('profiles').delete().eq('id', id)
+    // Not fatal: the user_locations table may not exist yet (database/user_locations.sql in the app repo).
+    const c = await supabase.from('user_locations').delete().eq('user_id', id)
+    if (c.error) log('student.delete_location_failed', { error: c.error.message })
     fail('delete your data')(a.error || b.error)
+    return { ok: true }
+  }
+
+  /* app header location (table user_locations: one row per student, place names only) */
+  async function upsertLocation(id, fields) {
+    const { error } = await supabase.from('user_locations').upsert({ ...fields, user_id: id, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
+    fail('save your location')(error)
+    return { ok: true }
+  }
+  async function deleteLocation(id) {
+    const { error } = await supabase.from('user_locations').delete().eq('user_id', id)
+    fail('remove your location')(error)
     return { ok: true }
   }
 
@@ -138,5 +154,5 @@ export function createStudentStore(supabase) {
   }
 
   return { updateMetadata, syncPlan, addResult, listResults, getStudyPlan, replaceStudyPlan, updateStudyPlanJson,
-    upsertOnboarding, upsertProfile, deleteMyData, topicStats, saveAvatar, currentAffairs, currentAffairsCount, previousPapers }
+    upsertOnboarding, upsertProfile, deleteMyData, upsertLocation, deleteLocation, topicStats, saveAvatar, currentAffairs, currentAffairsCount, previousPapers }
 }

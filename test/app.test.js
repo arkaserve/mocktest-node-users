@@ -369,6 +369,16 @@ test('study plan, onboarding, profile, data delete, topic stats are scoped to th
   assert.equal((await call('/api/me/topic-stats', { token: 'tok-student' })).status, 200)
 })
 
+test('app location: saved for the signed-in user only, names only, can be removed', async () => {
+  assert.equal((await call('/api/me/location', { method: 'PUT', body: { city: 'Hyderabad' } })).status, 401)
+  const body = { area: 'DSL Virtue Mall, Uppal', city: 'Hyderabad', state: 'Telangana', country: 'India', user_id: 'x', lat: 17.4 }
+  assert.equal((await call('/api/me/location', { token: 'tok-student', method: 'PUT', body })).status, 200)
+  assert.deepEqual(lastCall('upsertLocation'), ['students.upsertLocation', KID, { area: 'DSL Virtue Mall, Uppal', city: 'Hyderabad', state: 'Telangana', country: 'India' }])
+  assert.equal((await call('/api/me/location', { token: 'tok-student', method: 'PUT', body: { city: 'x'.repeat(101) } })).status, 400)
+  assert.equal((await call('/api/me/location', { token: 'tok-student', method: 'DELETE' })).status, 200)
+  assert.equal(lastCall('deleteLocation')[1], KID)
+})
+
 test('avatar: images only, 4 MB max', async () => {
   const up = (type, size) => { const fd = new FormData(); fd.append('file', new Blob([new Uint8Array(size)], { type }), 'a.' + type.split('/')[1]); return fetch(base + '/api/me/avatar', { method: 'POST', headers: { Authorization: 'Bearer tok-student' }, body: fd }) }
   assert.equal((await up('image/png', 1000)).status, 200)
