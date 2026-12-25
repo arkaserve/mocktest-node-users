@@ -45,6 +45,12 @@ const locationSchema = z.object({
   area: str(200).nullable(), city: str(100).nullable(), state: str(100).nullable(), country: str(100).nullable(),
 }).partial()
 
+// Settings → Location ON (app): one entry a day → profiles.location_history. Approximate coordinates only.
+const locationHistorySchema = z.object({
+  area: str(200).nullable(), city: str(100).nullable(), state: str(100).nullable(), country: str(100).nullable(),
+  lat: z.number().min(-90).max(90).nullable(), lng: z.number().min(-180).max(180).nullable(),
+}).partial().strict()
+
 const profileSchema = z.object({
   full_name: str(100), phone: str(20), dob: z.string().max(10).nullable(), gender: str(30).nullable(),
   referral_source: str(100).nullable(), category: str(20), state: str(60), target_exam: str(80),
@@ -104,6 +110,11 @@ export function studentRoutes({ auth, students }) {
     const p = locationSchema.safeParse(req.body)
     if (!p.success) return bad(res, p.error)
     res.json(await students.upsertLocation(req.user.id, p.data))
+  }))
+  r.post('/location/history', handle(async (req, res) => {
+    const p = locationHistorySchema.safeParse(req.body)
+    if (!p.success) return bad(res, p.error)
+    res.json(await students.addLocationHistory(req.user.id, req.user.email, p.data))
   }))
   r.delete('/location', handle(async (req, res) => res.json(await students.deleteLocation(req.user.id))))
   r.delete('/data', handle(async (req, res) => {

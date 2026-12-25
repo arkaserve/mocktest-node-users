@@ -379,6 +379,28 @@ test('app location: saved for the signed-in user only, names only, can be remove
   assert.equal(lastCall('deleteLocation')[1], KID)
 })
 
+test('location history: signed-in user only, validated, one entry per India day, newest 30 kept', async () => {
+  assert.equal((await call('/api/me/location/history', { method: 'POST', body: { city: 'Hyderabad' } })).status, 401)
+  const body = { area: 'Uppal', city: 'Hyderabad', state: 'Telangana', country: 'India', lat: 17.40123, lng: 78.55987 }
+  assert.equal((await call('/api/me/location/history', { token: 'tok-student', method: 'POST', body })).status, 200)
+  assert.deepEqual(lastCall('addLocationHistory').slice(1, 2), [KID])
+  assert.deepEqual(lastCall('addLocationHistory')[3], body)
+  assert.equal((await call('/api/me/location/history', { token: 'tok-student', method: 'POST', body: { ...body, user_id: 'x' } })).status, 400)
+  assert.equal((await call('/api/me/location/history', { token: 'tok-student', method: 'POST', body: { lat: 200 } })).status, 400)
+  const { mergeLocationHistory, istDate } = await import('../src/services/studentStore.js')
+  assert.equal(istDate(new Date('2026-12-25T20:00:00Z')), '2026-12-26')                 // 1:30 AM in India = next day
+  const a = mergeLocationHistory([], body, new Date('2026-12-24T05:00:00Z'))
+  assert.deepEqual(a.entry, { date: '2026-12-24', at: '2026-12-24T05:00:00.000Z', area: 'Uppal', city: 'Hyderabad', state: 'Telangana', country: 'India', lat: 17.401, lng: 78.56 })
+  const b = mergeLocationHistory(a.list, { city: 'Pune' }, new Date('2026-12-24T09:00:00Z'))   // same day → replaced
+  assert.equal(b.list.length, 1); assert.equal(b.list[0].city, 'Pune'); assert.equal(b.list[0].lat, null)
+  const c = mergeLocationHistory(b.list, { city: 'Delhi' }, new Date('2026-12-25T09:00:00Z'))  // next day → newest first
+  assert.deepEqual(c.list.map((e) => e.city), ['Delhi', 'Pune'])
+  let list = []
+  for (let i = 0; i < 40; i++) list = mergeLocationHistory(list, { city: 'C' + i }, new Date(Date.UTC(2026, 0, 1 + i, 6))).list
+  assert.equal(list.length, 30); assert.equal(list[0].city, 'C39'); assert.equal(list[29].city, 'C10')
+  assert.equal(mergeLocationHistory('not-an-array', { city: 'X' }).list.length, 1)            // bad stored value → starts fresh
+})
+
 test('avatar: images only, 4 MB max', async () => {
   const up = (type, size) => { const fd = new FormData(); fd.append('file', new Blob([new Uint8Array(size)], { type }), 'a.' + type.split('/')[1]); return fetch(base + '/api/me/avatar', { method: 'POST', headers: { Authorization: 'Bearer tok-student' }, body: fd }) }
   assert.equal((await up('image/png', 1000)).status, 200)
