@@ -126,11 +126,19 @@ export function createStudentStore(supabase) {
     fail('save your location')(error)
     return { ok: true }
   }
-  /** Settings → Location ON: once a day the app sends the place; kept in profiles.location_history. */
+  /**
+   * Settings → Location ON: once a day the app sends the place.
+   * Always stored as the student's latest place in user_locations (existing table, place names only), and
+   * added to profiles.location_history when that column exists (database/profiles_user_logs.sql).
+   */
   async function addLocationHistory(id, email, fields) {
+    const place = { area: fields.area || null, city: fields.city || null, state: fields.state || null, country: fields.country || null }
+    const latest = await supabase.from('user_locations').upsert({ ...place, user_id: id, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
+    if (latest.error) log('student.location_latest_failed', { error: latest.error.message })
     const { data, error } = await supabase.from('profiles').select('id, location_history').eq('id', id).maybeSingle()
     if (error) {
-      log('student.location_history_failed', { error: error.message })   // e.g. column not added yet (database/profiles_location_history.sql)
+      log('student.location_history_failed', { error: error.message })   // e.g. column not added yet
+      if (!latest.error) return { ok: true, saved: place, count: null, history: false }   // the latest place is saved
       throw new AccessError(502, 'Could not save your location')
     }
     const { entry, list } = mergeLocationHistory(data?.location_history, fields)
