@@ -2,6 +2,7 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createApp } from '../src/app.js'
+import { loadConfig } from '../src/config/env.js'
 import { AccessError } from '../src/services/accessStore.js'
 import { domainOfExam } from '../src/config/domains.js'
 
@@ -43,6 +44,11 @@ const authService = {
     const hit = byEmail(email); if (!hit || password !== 'good') throw new AccessError(401, 'Invalid email or password')
     return { session: { access_token: hit[0], refresh_token: 'rt-' + hit[0], expires_at: 9999999999 }, user: { id: hit[1].id, email, app_metadata: {} } }
   },
+  loginWithGoogleIdToken: async (idToken, nonce) => {
+    calls.push(['google-native', idToken.length, nonce])
+    if (!idToken.startsWith('good.')) throw new AccessError(401, 'Google sign-in failed — please try again')
+    return { session: { access_token: 'tok-student', refresh_token: 'rt-tok-student', expires_at: 9999999999 }, user: { id: USERS['tok-student'].id, email: 'kid@gmail.com', app_metadata: {} } }
+  },
   revoke: async (t, scope) => { calls.push(['revoke', t, scope]) },
   refresh: async (rt) => { if (!rt.startsWith('rt-tok-')) throw new AccessError(401, 'Session expired — please sign in again'); return { session: { access_token: rt.slice(3), refresh_token: rt, expires_at: 1 }, user: {} } },
   userFromToken: async (t) => USERS[t] ? { id: USERS[t].id, email: USERS[t].email, user_metadata: { full_name: 'X' }, app_metadata: {} } : null,
@@ -65,6 +71,13 @@ const students = new Proxy({}, { get: (_t, name) => async (...args) => {
   return { ok: true, user: { id: args[0] } }
 } })
 const payments = null   // Cashfree lives in arkaserve/cashfree-payments
+const pythonCalls = []
+const pythonApi = {
+  request: async (options) => {
+    pythonCalls.push(options)
+    return { status: 200, data: { ok: true }, headers: { 'content-type': 'application/json' } }
+  },
+}
 const subscriptions = {
   listSubscribers: async () => ({ subscribers: [{ id: 'u1', plan: 'pro' }], writable: false }),
   updateSubscription: async (id, c) => { calls.push(['sub', id, c]); return { userId: id, action: 'update' } },
@@ -73,7 +86,7 @@ const config = { allowedOrigins: ['http://localhost:3000'] }
 
 let server, base
 before(async () => {
-  server = createApp({ store, subscriptions, authService, students, payments, mainApi, config }).listen(0)
+  server = createApp({ store, subscriptions, authService, students, payments, mainApi, pythonApi, config }).listen(0)
   await new Promise((r) => server.once('listening', r))
   base = `http://127.0.0.1:${server.address().port}`
 })
@@ -98,6 +111,27 @@ test('domains: exam ids map to the right category', () => {
 
 test('health works without auth', async () => {
   const r = await call('/health'); assert.equal(r.status, 200)
+})
+
+test('Python proxy keeps public catalogue access and forwards authenticated student calls only', async () => {
+  pythonCalls.length = 0
+  const catalogue = await call('/api/python/exams')
+  assert.equal(catalogue.status, 200)
+  assert.equal(pythonCalls.at(-1).url, '/exams')
+
+  const denied = await call('/api/python/tests/generate', { method: 'POST', body: { exam: 'sbi_po_prelims' } })
+  assert.equal(denied.status, 401)
+  assert.equal(pythonCalls.length, 1)
+
+  const allowed = await call('/api/python/tests/generate', {
+    token: 'tok-student', method: 'POST', body: { exam: 'sbi_po_prelims' },
+  })
+  assert.equal(allowed.status, 200)
+  assert.equal(pythonCalls.at(-1).headers.authorization, 'Bearer tok-student')
+
+  const blocked = await call('/api/python/debug/diagnose', { token: 'tok-student' })
+  assert.equal(blocked.status, 404)
+  assert.equal(pythonCalls.length, 2)
 })
 
 test('no token → 401, bad token → 401', async () => {
@@ -187,6 +221,17 @@ test('login: wrong password / bad input', async () => {
   assert.equal((await post('/api/auth/login', { email: 'a@b.com', password: '' })).status, 400)
 })
 
+test('native Google (Android app): ID token → session; bad token 401; bad input 400', async () => {
+  const tok = 'good.' + 'x'.repeat(200), nonce = 'n'.repeat(32)
+  const ok = await post('/api/auth/native/google', { idToken: tok, nonce })
+  assert.equal(ok.status, 200)
+  const j = await ok.json(); assert.equal(j.session.access_token, 'tok-student'); assert.equal(j.user.email, 'kid@gmail.com'); assert.equal(j.access.role, 'student')
+  assert.ok(calls.some((c) => c[0] === 'google-native' && c[1] === tok.length && c[2] === nonce))   // raw nonce passed through
+  assert.equal((await post('/api/auth/native/google', { idToken: 'bad.' + 'x'.repeat(200) })).status, 401)
+  assert.equal((await post('/api/auth/native/google', { idToken: 'short' })).status, 400)
+  assert.equal((await post('/api/auth/native/google', {})).status, 400)
+})
+
 test('refresh, me, logout', async () => {
   const r = await post('/api/auth/refresh', { refresh_token: 'rt-tok-banking' }); assert.equal(r.status, 200)
   assert.equal((await r.json()).session.access_token, 'tok-banking')
@@ -209,6 +254,19 @@ test('forgot password: website mode resets any account, admin mode stays admin-o
   const s = await fetch(base + '/api/auth/forgot-password', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.9.9.9' }, body: JSON.stringify({ email: 'kid@gmail.com', app: 'student' }) })
   assert.equal(s.status, 200); assert.match((await s.json()).message, /If an account exists/)
   assert.ok(calls.some((c) => c[0] === 'reset-student' && c[1] === 'kid@gmail.com'))
+})
+
+test('google behind the production proxy: PUBLIC_URL gives the return address and cookie path (with /users)', async () => {
+  const srv = createApp({ store, subscriptions, authService, students, payments, mainApi, pythonApi, config: { ...config, publicUrl: 'https://api.example.com/users' } }).listen(0)
+  await new Promise((r) => srv.once('listening', r))
+  try {
+    const st = await fetch(`http://127.0.0.1:${srv.address().port}/api/auth/oauth/google/start?return=app`, { redirect: 'manual' })
+    assert.equal(st.status, 302)
+    assert.equal(calls.filter((c) => c[0] === 'oauth-start').at(-1)[3], 'https://api.example.com/users/api/auth/oauth/callback')
+    assert.match(st.headers.get('set-cookie'), /Path=\/users\/api\/auth\/oauth;/)
+  } finally { srv.close() }
+  assert.equal(loadConfig({ PUBLIC_URL: ' https://api.example.com/users/ ' }).publicUrl, 'https://api.example.com/users')
+  assert.equal(loadConfig({}).publicUrl, '')
 })
 
 test('google: start redirects to Supabase with a sealed cookie; return address must be allowed', async () => {
@@ -311,6 +369,38 @@ test('study plan, onboarding, profile, data delete, topic stats are scoped to th
   assert.equal((await call('/api/me/topic-stats', { token: 'tok-student' })).status, 200)
 })
 
+test('app location: saved for the signed-in user only, names only, can be removed', async () => {
+  assert.equal((await call('/api/me/location', { method: 'PUT', body: { city: 'Hyderabad' } })).status, 401)
+  const body = { area: 'DSL Virtue Mall, Uppal', city: 'Hyderabad', state: 'Telangana', country: 'India', user_id: 'x', lat: 17.4 }
+  assert.equal((await call('/api/me/location', { token: 'tok-student', method: 'PUT', body })).status, 200)
+  assert.deepEqual(lastCall('upsertLocation'), ['students.upsertLocation', KID, { area: 'DSL Virtue Mall, Uppal', city: 'Hyderabad', state: 'Telangana', country: 'India' }])
+  assert.equal((await call('/api/me/location', { token: 'tok-student', method: 'PUT', body: { city: 'x'.repeat(101) } })).status, 400)
+  assert.equal((await call('/api/me/location', { token: 'tok-student', method: 'DELETE' })).status, 200)
+  assert.equal(lastCall('deleteLocation')[1], KID)
+})
+
+test('location history: signed-in user only, validated, one entry per India day, newest 30 kept', async () => {
+  assert.equal((await call('/api/me/location/history', { method: 'POST', body: { city: 'Hyderabad' } })).status, 401)
+  const body = { area: 'Uppal', city: 'Hyderabad', state: 'Telangana', country: 'India', lat: 17.40123, lng: 78.55987 }
+  assert.equal((await call('/api/me/location/history', { token: 'tok-student', method: 'POST', body })).status, 200)
+  assert.deepEqual(lastCall('addLocationHistory').slice(1, 2), [KID])
+  assert.deepEqual(lastCall('addLocationHistory')[3], body)
+  assert.equal((await call('/api/me/location/history', { token: 'tok-student', method: 'POST', body: { ...body, user_id: 'x' } })).status, 400)
+  assert.equal((await call('/api/me/location/history', { token: 'tok-student', method: 'POST', body: { lat: 200 } })).status, 400)
+  const { mergeLocationHistory, istDate } = await import('../src/services/studentStore.js')
+  assert.equal(istDate(new Date('2026-12-25T20:00:00Z')), '2026-12-26')                 // 1:30 AM in India = next day
+  const a = mergeLocationHistory([], body, new Date('2026-12-24T05:00:00Z'))
+  assert.deepEqual(a.entry, { date: '2026-12-24', at: '2026-12-24T05:00:00.000Z', area: 'Uppal', city: 'Hyderabad', state: 'Telangana', country: 'India', lat: 17.401, lng: 78.56 })
+  const b = mergeLocationHistory(a.list, { city: 'Pune' }, new Date('2026-12-24T09:00:00Z'))   // same day → replaced
+  assert.equal(b.list.length, 1); assert.equal(b.list[0].city, 'Pune'); assert.equal(b.list[0].lat, null)
+  const c = mergeLocationHistory(b.list, { city: 'Delhi' }, new Date('2026-12-25T09:00:00Z'))  // next day → newest first
+  assert.deepEqual(c.list.map((e) => e.city), ['Delhi', 'Pune'])
+  let list = []
+  for (let i = 0; i < 40; i++) list = mergeLocationHistory(list, { city: 'C' + i }, new Date(Date.UTC(2026, 0, 1 + i, 6))).list
+  assert.equal(list.length, 30); assert.equal(list[0].city, 'C39'); assert.equal(list[29].city, 'C10')
+  assert.equal(mergeLocationHistory('not-an-array', { city: 'X' }).list.length, 1)            // bad stored value → starts fresh
+})
+
 test('avatar: images only, 4 MB max', async () => {
   const up = (type, size) => { const fd = new FormData(); fd.append('file', new Blob([new Uint8Array(size)], { type }), 'a.' + type.split('/')[1]); return fetch(base + '/api/me/avatar', { method: 'POST', headers: { Authorization: 'Bearer tok-student' }, body: fd }) }
   assert.equal((await up('image/png', 1000)).status, 200)
@@ -328,4 +418,24 @@ test("metadata: welcome guide flag + phone accepted, still no plan", async () =>
   assert.equal((await call("/api/me/metadata", { token: "tok-student", method: "PATCH", body: { welcome_guide_done: true, plan: "pro" } })).status, 400)
   assert.equal((await call("/api/me/metadata", { token: "tok-student", method: "PATCH", body: { welcome_guide_done: "yes" } })).status, 400)
 })
-
+
+test('app version: public, nulls when unset; returns latest/minimum/store link from settings; ignores bad values', async () => {
+  delete config.app
+  let r = await call('/api/public/app-version'); assert.equal(r.status, 200)
+  let j = await r.json(); assert.equal(j.latest, null); assert.equal(j.minimum, null)
+  config.app = { latestVersion: '1.2.0', minVersion: '1.0', storeUrl: 'https://play.google.com/store/apps/details?id=com.arkaserve.prep', notes: 'Faster exams' }
+  r = await call('/api/public/app-version'); j = await r.json()
+  assert.deepEqual(j, { latest: '1.2.0', minimum: '1.0', storeUrl: 'https://play.google.com/store/apps/details?id=com.arkaserve.prep', notes: 'Faster exams' })
+  assert.equal(r.headers.get('cache-control'), 'no-store')
+  config.app = { latestVersion: '1.2<script>', minVersion: 'abc', storeUrl: '' }
+  j = await (await call('/api/public/app-version')).json(); assert.equal(j.latest, null); assert.equal(j.minimum, null)
+  delete config.app
+})
+
+test('results: test type, topic and section are saved; unknown test types refused', async () => {
+  let r = await call('/api/me/results', { token: 'tok-student', method: 'POST', body: { exam: 'bank_clerk_prelims', total_score: 5, test_type: 'topic_diagnostic', topic: 'simplification', section: null } })
+  assert.equal(r.status, 201)
+  const [, , row] = lastCall('addResult'); assert.equal(row.test_type, 'topic_diagnostic'); assert.equal(row.topic, 'simplification'); assert.equal(row.section, null)
+  r = await call('/api/me/results', { token: 'tok-student', method: 'POST', body: { exam: 'bank_clerk_prelims', total_score: 5, test_type: 'whatever' } })
+  assert.equal(r.status, 400)
+})

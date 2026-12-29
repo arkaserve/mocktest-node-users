@@ -9,6 +9,7 @@ const forgotSchema = z.object({ email, app: z.enum(['admin', 'student']).optiona
 const loginSchema = z.object({ email, password: z.string().min(1, 'Enter your password').max(200), app: z.enum(['admin', 'student']).optional() })
 const refreshSchema = z.object({ refresh_token: z.string().min(10).max(4000) })
 const redeemSchema = z.object({ code: z.string().min(20).max(8000) })
+const googleTokenSchema = z.object({ idToken: z.string().min(100).max(8000), nonce: z.string().min(16).max(200).optional() })
 // Same rules everywhere (admin "Create admin", temporary password, reset link, website password change).
 export const passwordSchema = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters').max(72, 'Password is too long (max 72)')
@@ -69,9 +70,15 @@ export function authRoutes({ store, config, authService, auth }) {
   // An address is only used for redirects when it belongs to an allowed origin (no open redirects).
   const allowedUrl = (u) => { try { const x = new URL(u); return config.allowedOrigins.includes(x.origin) ? x.toString() : null } catch { return null } }
   const defaultSite = () => config.allowedOrigins[0]
+  // Behind the production proxy the path prefix (/users) is stripped, so the request alone gives the wrong address.
+  // PUBLIC_URL wins when it is set; otherwise use the proxy's X-Forwarded-Prefix header.
+  const pub = config.publicUrl ? new URL(config.publicUrl) : null
   const publicPrefix = (req) => { const prefix = req.get('x-forwarded-prefix') || ''; return /^\/[a-z0-9-]*$/.test(prefix) ? prefix : '' }
-  const oauthPath = (req) => `${publicPrefix(req)}${req.baseUrl}/oauth`
-  const callbackUrl = (req) => `${req.protocol}://${req.get('host')}${oauthPath(req)}/callback`
+  const oauthBase = (req) => pub
+    ? `${pub.origin}${pub.pathname.replace(/\/+$/, '')}${req.baseUrl}/oauth`
+    : `${req.protocol}://${req.get('host')}${publicPrefix(req)}${req.baseUrl}/oauth`
+  const callbackUrl = (req) => `${oauthBase(req)}/callback`
+  const cookiePath = (req) => new URL(oauthBase(req)).pathname
   const accessOf = async (user) => {
     const a = await store.getAccess(user)
     return { role: a.role, domains: a.domains, mustChangePassword: !!user.app_metadata?.must_change_password }
@@ -142,19 +149,30 @@ export function authRoutes({ store, config, authService, auth }) {
     } catch (e) { next(e) }
   })
 
+  /* ── Google, Android app (native account picker → ID token) ──────────── */
+  r.post('/native/google', loginLimiter, async (req, res, next) => {
+    const parsed = googleTokenSchema.safeParse(req.body)
+    if (!parsed.success) return bad(res, parsed.error)
+    try {
+      const { session, user } = await authService.loginWithGoogleIdToken(parsed.data.idToken, parsed.data.nonce)
+      log('auth.login', { email: user.email, app: 'student', method: 'google-native' })
+      res.json({ session, user, access: await accessOf(user) })
+    } catch (e) { next(e) }
+  })
+
   /* ── Google / Apple (web) ────────────────────────────────────────────── */
   r.get('/oauth/:provider/start', limit(30, 15, 'Too many sign-in attempts'), async (req, res, next) => {
     if (!PROVIDERS.includes(req.params.provider)) return res.status(400).json({ error: 'Unknown sign-in provider' })
     const returnTo = String(req.query.return || '') === APP_RETURN ? APP_RETURN : (allowedUrl(String(req.query.return || '')) || defaultSite())
     try {
       const { url, cookie } = await authService.oauthStart(req.params.provider, { callbackUrl: callbackUrl(req), returnTo })
-      res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(cookie)}; Path=${oauthPath(req)}; Max-Age=600; HttpOnly; SameSite=Lax${req.secure ? '; Secure' : ''}`)
+      res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(cookie)}; Path=${cookiePath(req)}; Max-Age=600; HttpOnly; SameSite=Lax${req.secure ? '; Secure' : ''}`)
       res.redirect(302, url)
     } catch (e) { next(e) }
   })
 
   r.get('/oauth/callback', async (req, res) => {
-    const clear = `${COOKIE}=; Path=${oauthPath(req)}; Max-Age=0; HttpOnly; SameSite=Lax${req.secure ? '; Secure' : ''}`
+    const clear = `${COOKIE}=; Path=${cookiePath(req)}; Max-Age=0; HttpOnly; SameSite=Lax${req.secure ? '; Secure' : ''}`
     const cookie = readCookie(req, COOKIE)
     // Started from the app? Then every outcome (success, cancel, error) goes back to the app, not the website.
     const fromApp = authService.returnToFromCookie?.(cookie) === APP_RETURN

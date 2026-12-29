@@ -2,7 +2,7 @@
 //   src/index.js — local / any Node host (`npm run dev`, `npm start`): calls app.listen
 //   server.js    — Vercel (Express preset): default-exports the app, Vercel serves it
 import { loadConfig, missingConfig } from './config/env.js'
-import { createSupabase } from './lib/clients.js'
+import { createSupabase, createPythonApi } from './lib/clients.js'
 import { createAccessStore } from './services/accessStore.js'
 import { createAuthService } from './services/authService.js'
 import { createStudentStore } from './services/studentStore.js'
@@ -15,6 +15,7 @@ export function buildServer() {
   const store = supabase ? createAccessStore(supabase, config) : null
   const authService = supabase ? createAuthService(supabase, config) : null
   const students = supabase ? createStudentStore(supabase) : null
-  const app = createApp({ store, authService, students, config, missing })
+  const pythonApi = createPythonApi(config)
+  const app = createApp({ store, authService, students, pythonApi, config, missing })
   return { app, config, missing }
 }

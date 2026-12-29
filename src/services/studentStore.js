@@ -6,8 +6,27 @@
    subscriptions (read), current_affairs + previous_papers (public reads); storage bucket "avatars".
    ══════════════════════════════════════════════════════════════════════════ */
 import { AccessError } from './accessStore.js'
+import { log } from '../lib/log.js'
 
 const fail = (what) => (error) => { if (error) throw new AccessError(502, `Could not ${what}`) }
+
+export const LOCATION_HISTORY_MAX = 30
+/** India date (yyyy-mm-dd) of a moment — one location entry per day is kept. */
+export const istDate = (d) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10)
+/**
+ * profiles.location_history (JSON array, newest first): add today's entry, replacing an older entry
+ * from the same India day, keep the newest LOCATION_HISTORY_MAX. Pure (tested).
+ */
+export function mergeLocationHistory(list, fields, now = new Date()) {
+  const round = (n) => (typeof n === 'number' && Number.isFinite(n) ? Math.round(n * 1000) / 1000 : null)   // ~100 m (approximate)
+  const entry = {
+    date: istDate(now), at: now.toISOString(),
+    area: fields.area || null, city: fields.city || null, state: fields.state || null, country: fields.country || null,
+    lat: round(fields.lat), lng: round(fields.lng),
+  }
+  const old = (Array.isArray(list) ? list : []).filter((e) => e && typeof e === 'object' && e.date !== entry.date)
+  return { entry, list: [entry, ...old].slice(0, LOCATION_HISTORY_MAX) }
+}
 
 export function createStudentStore(supabase) {
   async function getUser(id) {
@@ -90,11 +109,48 @@ export function createStudentStore(supabase) {
     fail('save the profile')(error)
     return { ok: true }
   }
-  /** Same scope as the website's "Delete my account" today: results + profile rows. */
+  /** Same scope as the website's "Delete my account" today: results + profile rows (+ the app's saved location). */
   async function deleteMyData(id) {
     const a = await supabase.from('results').delete().eq('student_id', id)
     const b = await supabase.from('profiles').delete().eq('id', id)
+    // Not fatal: the user_locations table may not exist yet (database/user_locations.sql in the app repo).
+    const c = await supabase.from('user_locations').delete().eq('user_id', id)
+    if (c.error) log('student.delete_location_failed', { error: c.error.message })
     fail('delete your data')(a.error || b.error)
+    return { ok: true }
+  }
+
+  /* app header location (table user_locations: one row per student, place names only) */
+  async function upsertLocation(id, fields) {
+    const { error } = await supabase.from('user_locations').upsert({ ...fields, user_id: id, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
+    fail('save your location')(error)
+    return { ok: true }
+  }
+  /**
+   * Settings → Location ON: once a day the app sends the place.
+   * Always stored as the student's latest place in user_locations (existing table, place names only), and
+   * added to profiles.location_history when that column exists (database/profiles_user_logs.sql).
+   */
+  async function addLocationHistory(id, email, fields) {
+    const place = { area: fields.area || null, city: fields.city || null, state: fields.state || null, country: fields.country || null }
+    const latest = await supabase.from('user_locations').upsert({ ...place, user_id: id, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
+    if (latest.error) log('student.location_latest_failed', { error: latest.error.message })
+    const { data, error } = await supabase.from('profiles').select('id, location_history').eq('id', id).maybeSingle()
+    if (error) {
+      log('student.location_history_failed', { error: error.message })   // e.g. column not added yet
+      if (!latest.error) return { ok: true, saved: place, count: null, history: false }   // the latest place is saved
+      throw new AccessError(502, 'Could not save your location')
+    }
+    const { entry, list } = mergeLocationHistory(data?.location_history, fields)
+    const res = data
+      ? await supabase.from('profiles').update({ location_history: list }).eq('id', id)
+      : await supabase.from('profiles').insert({ id, email: email || null, location_history: list })
+    fail('save your location')(res.error)
+    return { ok: true, saved: entry, count: list.length }
+  }
+  async function deleteLocation(id) {
+    const { error } = await supabase.from('user_locations').delete().eq('user_id', id)
+    fail('remove your location')(error)
     return { ok: true }
   }
 
@@ -138,5 +194,5 @@ export function createStudentStore(supabase) {
   }
 
   return { updateMetadata, syncPlan, addResult, listResults, getStudyPlan, replaceStudyPlan, updateStudyPlanJson,
-    upsertOnboarding, upsertProfile, deleteMyData, topicStats, saveAvatar, currentAffairs, currentAffairsCount, previousPapers }
+    upsertOnboarding, upsertProfile, deleteMyData, upsertLocation, addLocationHistory, deleteLocation, topicStats, saveAvatar, currentAffairs, currentAffairsCount, previousPapers }
 }

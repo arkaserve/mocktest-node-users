@@ -81,6 +81,16 @@ export function createAuthService(serviceSupabase, config) {
     return data.user
   }
 
+  /** Android app, native Google account picker: the phone sends Google's ID token (and the raw nonce whose
+   *  SHA-256 went to Google). Supabase checks the token (signature, audience = the project's Google client IDs,
+   *  nonce) and returns a session — the same session shape as every other sign-in. */
+  async function loginWithGoogleIdToken(idToken, nonce) {
+    const { data, error } = await anon().auth.signInWithIdToken({ provider: 'google', token: idToken, ...(nonce ? { nonce } : {}) })
+    if (error || !data?.session) throw new AccessError(401, 'Google sign-in failed — please try again')
+    if (!data.user?.email_confirmed_at) { await revoke(data.session.access_token); throw new AccessError(401, 'Please confirm your email first.') }
+    return { session: publicSession(data.session), user: data.user }
+  }
+
   /** Google/Apple step 1 → { url, cookie } (cookie = sealed PKCE verifier + where to return). */
   async function oauthStart(provider, { callbackUrl, returnTo }) {
     const storage = memoryStorage()
@@ -113,5 +123,5 @@ export function createAuthService(serviceSupabase, config) {
     return { session: p.s, user }
   }
 
-  return { login, refresh, revoke, userFromToken, oauthStart, oauthCallback, returnToFromCookie, redeem, oauthEnabled: sealer.enabled }
+  return { login, loginWithGoogleIdToken, refresh, revoke, userFromToken, oauthStart, oauthCallback, returnToFromCookie, redeem, oauthEnabled: sealer.enabled }
 }
