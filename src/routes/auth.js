@@ -71,10 +71,12 @@ export function authRoutes({ store, config, authService, auth }) {
   const allowedUrl = (u) => { try { const x = new URL(u); return config.allowedOrigins.includes(x.origin) ? x.toString() : null } catch { return null } }
   const defaultSite = () => config.allowedOrigins[0]
   // Behind the production proxy the path prefix (/users) is stripped, so the request alone gives the wrong address.
+  // PUBLIC_URL wins when it is set; otherwise use the proxy's X-Forwarded-Prefix header.
   const pub = config.publicUrl ? new URL(config.publicUrl) : null
+  const publicPrefix = (req) => { const prefix = req.get('x-forwarded-prefix') || ''; return /^\/[a-z0-9-]*$/.test(prefix) ? prefix : '' }
   const oauthBase = (req) => pub
     ? `${pub.origin}${pub.pathname.replace(/\/+$/, '')}${req.baseUrl}/oauth`
-    : `${req.protocol}://${req.get('host')}${req.baseUrl}/oauth`
+    : `${req.protocol}://${req.get('host')}${publicPrefix(req)}${req.baseUrl}/oauth`
   const callbackUrl = (req) => `${oauthBase(req)}/callback`
   const cookiePath = (req) => new URL(oauthBase(req)).pathname
   const accessOf = async (user) => {
